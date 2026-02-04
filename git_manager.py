@@ -242,16 +242,99 @@ class GitGUI:
             messagebox.showwarning("警告", "请先加载有效仓库")
             return
         
-        def task():
-            self.append_output("推送中...\n")
-            try:
-                self.repo.remotes.origin.push()
-                self.append_output("✓ 推送成功\n")
-            except Exception as e:
-                self.append_output(f"✗ 推送失败: {e}\n")
-                messagebox.showerror("错误", f"推送失败: {e}")
+        # 创建推送对话框
+        dialog = tk.Toplevel(self.root)
+        dialog.title("推送设置")
+        dialog.geometry("550x320")
         
-        threading.Thread(target=task, daemon=True).start()
+        frame = ttk.Frame(dialog, padding=20)
+        frame.pack(fill=BOTH, expand=YES)
+        
+        ttk.Label(frame, text="📤 推送配置", font=("Arial", 12, "bold")).pack(pady=(0, 15))
+        
+        # 获取所有远程仓库
+        remotes = [r.name for r in self.repo.remotes]
+        if not remotes:
+            messagebox.showwarning("警告", "没有配置远程仓库，请先添加远程仓库")
+            dialog.destroy()
+            return
+        
+        ttk.Label(frame, text="选择远程仓库:", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
+        remote_var = tk.StringVar(value=remotes[0] if remotes else "origin")
+        remote_combo = ttk.Combobox(
+            frame, 
+            textvariable=remote_var, 
+            values=remotes, 
+            state="readonly",
+            bootstyle="warning"
+        )
+        remote_combo.pack(fill=X, pady=(0, 15))
+        
+        # 分支选择
+        ttk.Label(frame, text="推送到分支:", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
+        try:
+            current_branch = self.repo.active_branch.name
+        except:
+            current_branch = "main"
+        
+        branch_var = tk.StringVar(value=current_branch)
+        ttk.Entry(frame, textvariable=branch_var, bootstyle="warning").pack(fill=X, pady=(0, 15))
+        
+        # 设置上游选项
+        set_upstream_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            frame, 
+            text="设置为上游分支 (--set-upstream)", 
+            variable=set_upstream_var,
+            bootstyle="warning-round-toggle"
+        ).pack(pady=10)
+        
+        def do_push():
+            remote_name = remote_var.get()
+            branch = branch_var.get().strip()
+            set_upstream = set_upstream_var.get()
+            
+            if not branch:
+                messagebox.showwarning("警告", "分支名称不能为空")
+                return
+            
+            def task():
+                self.append_output("📤 推送中...\n")
+                try:
+                    if set_upstream:
+                        # 设置上游并推送
+                        self.append_output(f"推送到 {remote_name}/{branch} 并设置上游\n")
+                        self.repo.git.push("--set-upstream", remote_name, branch)
+                    else:
+                        # 仅推送
+                        self.append_output(f"推送到 {remote_name}/{branch}\n")
+                        self.repo.git.push(remote_name, branch)
+                    self.append_output("✓ 推送成功\n")
+                except Exception as e:
+                    self.append_output(f"✗ 推送失败: {e}\n")
+                    messagebox.showerror("错误", f"推送失败: {e}")
+            
+            dialog.destroy()
+            threading.Thread(target=task, daemon=True).start()
+        
+        btn_frame = ttk.Frame(frame)
+        btn_frame.pack(pady=10)
+        
+        ttk.Button(
+            btn_frame, 
+            text="📤 开始推送", 
+            command=do_push,
+            bootstyle="warning",
+            width=15
+        ).pack(side=LEFT, padx=5)
+        
+        ttk.Button(
+            btn_frame, 
+            text="取消", 
+            command=dialog.destroy,
+            bootstyle="secondary",
+            width=15
+        ).pack(side=LEFT, padx=5)
     
     def pull(self):
         if not self.repo:
