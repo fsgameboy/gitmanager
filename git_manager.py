@@ -261,7 +261,7 @@ class GitGUI:
         # 创建拉取对话框
         dialog = tk.Toplevel(self.root)
         dialog.title("拉取设置")
-        dialog.geometry("550x280")
+        dialog.geometry("550x350")
         
         frame = ttk.Frame(dialog, padding=20)
         frame.pack(fill=BOTH, expand=YES)
@@ -290,19 +290,35 @@ class GitGUI:
         
         ttk.Label(frame, text="或输入自定义 URL:", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
         custom_url = tk.StringVar()
-        ttk.Entry(frame, textvariable=custom_url, bootstyle="info").pack(fill=X, pady=(0, 15))
+        ttk.Entry(frame, textvariable=custom_url, bootstyle="info").pack(fill=X, pady=(0, 10))
+        
+        # 分支选择
+        ttk.Label(frame, text="分支名称 (自定义URL时需要):", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
+        try:
+            current_branch = self.repo.active_branch.name
+        except:
+            current_branch = "main"
+        
+        branch_var = tk.StringVar(value=current_branch)
+        ttk.Entry(frame, textvariable=branch_var, bootstyle="warning").pack(fill=X, pady=(0, 15))
         
         def do_pull():
             custom = custom_url.get().strip()
             remote_name = remote_var.get()
+            branch = branch_var.get().strip()
             
             def task():
                 self.append_output("📥 拉取中...\n")
                 try:
                     if custom:
                         # 使用自定义URL
-                        self.append_output(f"从自定义地址拉取: {custom}\n")
-                        self.repo.git.pull(custom)
+                        if not branch:
+                            branch_to_use = "main"
+                        else:
+                            branch_to_use = branch
+                        
+                        self.append_output(f"从自定义地址拉取: {custom} (分支: {branch_to_use})\n")
+                        self.repo.git.pull(custom, branch_to_use)
                     else:
                         # 使用选定的远程仓库
                         self.append_output(f"从 {remote_name} 拉取\n")
