@@ -83,17 +83,22 @@ class GitGUI:
             ("📤 推送", self.push, "warning"),
             ("📥 拉取", self.pull, "primary"),
             ("📋 历史", self.show_log, "secondary"),
-            ("🌐 远程", self.manage_remotes, "dark")
+            ("🌐 远程", self.manage_remotes, "dark"),
+            ("📦 克隆", self.clone_repo, "info"),
+            ("⏮️ 回退", self.reset_commit, "danger")
         ]
         
+        # 分两行显示按钮
         for i, (text, cmd, style) in enumerate(buttons):
+            row = i // 4  # 每行4个按钮
+            col = i % 4
             ttk.Button(
                 btn_inner,
                 text=text,
                 command=cmd,
                 bootstyle=style,
                 width=12
-            ).grid(row=0, column=i, padx=5, pady=5)
+            ).grid(row=row, column=col, padx=5, pady=5)
         
         # 输出区域
         output_frame = ttk.Labelframe(main_frame, text="📊 输出日志", padding=10, bootstyle="success")
@@ -562,6 +567,259 @@ class GitGUI:
             command=refresh_list,
             bootstyle="info",
             width=12
+        ).pack(side=LEFT, padx=5)
+    
+    def clone_repo(self):
+        """克隆远程仓库"""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("克隆仓库")
+        dialog.geometry("600x350")
+        
+        frame = ttk.Frame(dialog, padding=20)
+        frame.pack(fill=BOTH, expand=YES)
+        
+        ttk.Label(frame, text="📦 克隆远程仓库", font=("Arial", 12, "bold")).pack(pady=(0, 15))
+        
+        # 仓库 URL
+        ttk.Label(frame, text="仓库 URL:", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
+        url_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=url_var, bootstyle="primary").pack(fill=X, pady=(0, 15))
+        
+        # 目标路径
+        ttk.Label(frame, text="克隆到目录:", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
+        
+        path_frame = ttk.Frame(frame)
+        path_frame.pack(fill=X, pady=(0, 15))
+        
+        target_var = tk.StringVar(value=os.getcwd())
+        ttk.Entry(path_frame, textvariable=target_var).pack(side=LEFT, fill=X, expand=YES, padx=(0, 5))
+        
+        def browse_target():
+            path = filedialog.askdirectory()
+            if path:
+                target_var.set(path)
+        
+        ttk.Button(
+            path_frame, 
+            text="浏览", 
+            command=browse_target,
+            bootstyle="secondary-outline",
+            width=8
+        ).pack(side=LEFT)
+        
+        # 可选：自定义目录名
+        ttk.Label(frame, text="目录名 (可选，留空则自动):", font=("Arial", 10)).pack(anchor=W, pady=(0, 5))
+        dirname_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=dirname_var, bootstyle="info").pack(fill=X, pady=(0, 15))
+        
+        # 选项
+        shallow_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            frame, 
+            text="浅克隆 (--depth 1, 仅最新提交)", 
+            variable=shallow_var,
+            bootstyle="info-round-toggle"
+        ).pack(pady=5)
+        
+        def do_clone():
+            url = url_var.get().strip()
+            target = target_var.get().strip()
+            dirname = dirname_var.get().strip()
+            shallow = shallow_var.get()
+            
+            if not url:
+                messagebox.showwarning("警告", "仓库 URL 不能为空")
+                return
+            
+            if not target:
+                messagebox.showwarning("警告", "目标目录不能为空")
+                return
+            
+            def task():
+                self.append_output(f"📦 克隆仓库中...\n")
+                self.append_output(f"URL: {url}\n")
+                self.append_output(f"目标: {target}\n")
+                
+                try:
+                    # 构建克隆路径
+                    if dirname:
+                        clone_path = os.path.join(target, dirname)
+                    else:
+                        clone_path = target
+                    
+                    # 克隆参数
+                    kwargs = {}
+                    if shallow:
+                        kwargs['depth'] = 1
+                        self.append_output("使用浅克隆模式\n")
+                    
+                    # 执行克隆
+                    Repo.clone_from(url, clone_path, **kwargs)
+                    
+                    self.append_output(f"✓ 克隆成功！\n")
+                    self.append_output(f"仓库位置: {clone_path}\n")
+                    
+                    # 询问是否加载新克隆的仓库
+                    if messagebox.askyesno("成功", f"克隆成功！\n\n是否加载新克隆的仓库？\n{clone_path}"):
+                        self.path_var.set(clone_path)
+                        self.load_repo()
+                    
+                except Exception as e:
+                    self.append_output(f"✗ 克隆失败: {e}\n")
+                    messagebox.showerror("错误", f"克隆失败: {e}")
+            
+            dialog.destroy()
+            threading.Thread(target=task, daemon=True).start()
+        
+        btn_frame = ttk.Frame(frame)
+        btn_frame.pack(pady=15)
+        
+        ttk.Button(
+            btn_frame, 
+            text="📦 开始克隆", 
+            command=do_clone,
+            bootstyle="primary",
+            width=15
+        ).pack(side=LEFT, padx=5)
+        
+        ttk.Button(
+            btn_frame, 
+            text="取消", 
+            command=dialog.destroy,
+            bootstyle="secondary",
+            width=15
+        ).pack(side=LEFT, padx=5)
+    
+    def reset_commit(self):
+        """回退提交"""
+        if not self.repo:
+            messagebox.showwarning("警告", "请先加载有效仓库")
+            return
+        
+        dialog = tk.Toplevel(self.root)
+        dialog.title("回退提交")
+        dialog.geometry("700x500")
+        
+        frame = ttk.Frame(dialog, padding=20)
+        frame.pack(fill=BOTH, expand=YES)
+        
+        ttk.Label(frame, text="⏮️ 回退提交", font=("Arial", 12, "bold")).pack(pady=(0, 15))
+        
+        # 提交历史列表
+        list_frame = ttk.Labelframe(frame, text="📋 最近的提交", padding=15, bootstyle="warning")
+        list_frame.pack(fill=BOTH, expand=True, pady=(0, 15))
+        
+        # 创建列表框
+        commit_list = tk.Listbox(
+            list_frame, 
+            height=10,
+            font=("Consolas", 9),
+            selectmode=tk.SINGLE
+        )
+        commit_list.pack(fill=BOTH, expand=True, pady=(0, 10))
+        
+        # 加载提交历史
+        commits_data = []
+        try:
+            for commit in self.repo.iter_commits(max_count=20):
+                commits_data.append(commit)
+                short_hash = commit.hexsha[:7]
+                author = commit.author.name
+                date = commit.committed_datetime.strftime("%Y-%m-%d %H:%M")
+                message = commit.message.split('\n')[0][:50]
+                commit_list.insert(tk.END, f"{short_hash} | {date} | {author} | {message}")
+        except Exception as e:
+            messagebox.showerror("错误", f"无法加载提交历史: {e}")
+            dialog.destroy()
+            return
+        
+        if not commits_data:
+            messagebox.showwarning("警告", "没有提交记录")
+            dialog.destroy()
+            return
+        
+        # 回退模式选择
+        mode_frame = ttk.Labelframe(frame, text="⚙️ 回退模式", padding=15, bootstyle="info")
+        mode_frame.pack(fill=X, pady=(0, 15))
+        
+        mode_var = tk.StringVar(value="mixed")
+        
+        modes = [
+            ("soft", "软回退 (--soft)", "仅移动 HEAD，保留暂存区和工作区的更改"),
+            ("mixed", "混合回退 (--mixed)", "移动 HEAD 并重置暂存区，保留工作区的更改"),
+            ("hard", "硬回退 (--hard)", "完全回退，丢弃所有更改 ⚠️")
+        ]
+        
+        for value, text, desc in modes:
+            rb = ttk.Radiobutton(
+                mode_frame,
+                text=text,
+                value=value,
+                variable=mode_var,
+                bootstyle="warning"
+            )
+            rb.pack(anchor=W, pady=2)
+            ttk.Label(mode_frame, text=f"  {desc}", font=("Arial", 8)).pack(anchor=W, padx=20)
+        
+        def do_reset():
+            selection = commit_list.curselection()
+            if not selection:
+                messagebox.showwarning("警告", "请先选择要回退到的提交")
+                return
+            
+            commit = commits_data[selection[0]]
+            mode = mode_var.get()
+            
+            # 确认对话框
+            mode_names = {"soft": "软回退", "mixed": "混合回退", "hard": "硬回退"}
+            confirm_msg = f"确定要{mode_names[mode]}到以下提交吗？\n\n"
+            confirm_msg += f"提交: {commit.hexsha[:7]}\n"
+            confirm_msg += f"作者: {commit.author.name}\n"
+            confirm_msg += f"日期: {commit.committed_datetime.strftime('%Y-%m-%d %H:%M:%S')}\n"
+            confirm_msg += f"信息: {commit.message.split(chr(10))[0]}\n\n"
+            
+            if mode == "hard":
+                confirm_msg += "⚠️ 警告：硬回退将丢失所有未提交的更改！"
+            
+            if not messagebox.askyesno("确认回退", confirm_msg):
+                return
+            
+            try:
+                if mode == "soft":
+                    self.repo.git.reset("--soft", commit.hexsha)
+                elif mode == "mixed":
+                    self.repo.git.reset("--mixed", commit.hexsha)
+                elif mode == "hard":
+                    self.repo.git.reset("--hard", commit.hexsha)
+                
+                self.append_output(f"✓ 已回退到提交: {commit.hexsha[:7]}\n")
+                self.append_output(f"  模式: {mode_names[mode]}\n")
+                self.append_output(f"  信息: {commit.message.split(chr(10))[0]}\n")
+                
+                messagebox.showinfo("成功", f"已成功回退到提交 {commit.hexsha[:7]}")
+                dialog.destroy()
+                
+            except Exception as e:
+                self.append_output(f"✗ 回退失败: {e}\n")
+                messagebox.showerror("错误", f"回退失败: {e}")
+        
+        btn_frame = ttk.Frame(frame)
+        btn_frame.pack(pady=10)
+        
+        ttk.Button(
+            btn_frame, 
+            text="⏮️ 执行回退", 
+            command=do_reset,
+            bootstyle="warning",
+            width=15
+        ).pack(side=LEFT, padx=5)
+        
+        ttk.Button(
+            btn_frame, 
+            text="取消", 
+            command=dialog.destroy,
+            bootstyle="secondary",
+            width=15
         ).pack(side=LEFT, padx=5)
 
 if __name__ == "__main__":
